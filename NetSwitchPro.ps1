@@ -1,27 +1,59 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    NetSwitch Pro v1.3.0 - Gestionnaire de profils reseau IP
+    NetSwitch Pro v1.3.1 - Gestionnaire de profils reseau IP
 .AUTHOR
     Nothinx-44  |  https://github.com/Nothinx-44/NetSwitch-Pro
-.CHANGELOG
-    v1.3.0 - Persistance rollback sur disque, timeout apply 10s, logs structures, architecture modulaire, IPv6 desactive systematiquement
+.NOTES
+    Voir CHANGELOG.md pour l'historique des versions.
 #>
 
-# ==============================================================
-#  AUTO-ELEVATION UAC
-# ==============================================================
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-         ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    [System.Windows.Forms.MessageBox]::Show(
-        "NetSwitch Pro necessite des droits administrateur.`nRelancez en tant qu'administrateur.",
-        'NetSwitch Pro', 'OK', 'Warning') | Out-Null
-    exit
-}
-
+# Les assemblies doivent etre chargees avant toute MessageBox : le controle
+# d'elevation ci-dessous en utilise une pour signaler l'echec.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+
+# ==============================================================
+#  CHEMIN DE L'APPLICATION
+# ==============================================================
+# Resolu ici une fois pour toutes : $MyInvocation.MyCommand.Path vaut $null
+# dans une fonction, ce qui laissait l'updater ecraser un dossier vide.
+$Script:AppPath    = $null
+$Script:IsCompiled = $false
+try {
+    $procPath = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $procName = [IO.Path]::GetFileName($procPath)
+    if ($procName -notmatch '^(powershell|pwsh|powershell_ise)\.exe$') {
+        $Script:AppPath    = $procPath
+        $Script:IsCompiled = $true
+    }
+} catch { }
+if (-not $Script:AppPath) { $Script:AppPath = $PSCommandPath }
+$Script:AppDir = if ($Script:AppPath) { Split-Path $Script:AppPath -Parent } else { $PSScriptRoot }
+
+# ==============================================================
+#  ELEVATION UAC
+# ==============================================================
+# L'exe porte un manifeste -RequireAdmin : ce chemin ne sert qu'au .ps1,
+# qu'on relance reellement en eleve au lieu d'afficher un message et de sortir.
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+         ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    try {
+        if ($Script:IsCompiled) {
+            Start-Process -FilePath $Script:AppPath -Verb RunAs
+        } else {
+            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script:AppPath`"")
+        }
+    } catch {
+        # UAC refuse : l'utilisateur a dit non, on l'informe sans insister.
+        [System.Windows.Forms.MessageBox]::Show(
+            "NetSwitch Pro necessite des droits administrateur.`nRelancez en tant qu'administrateur.",
+            'NetSwitch Pro', 'OK', 'Warning') | Out-Null
+    }
+    exit
+}
 
 $Script:ErrorLog = Join-Path $env:APPDATA 'NetSwitchPro\startup_error.log'
 trap {
@@ -38,7 +70,6 @@ trap {
             $msg, 'NetSwitch Pro - Erreur de demarrage', 'OK', 'Error') | Out-Null
     } catch {
         Write-Host $msg -ForegroundColor Red
-        Read-Host "Appuyez sur Entree pour fermer"
     }
     break
 }
@@ -46,36 +77,39 @@ trap {
 # ==============================================================
 #  CONSTANTES
 # ==============================================================
-$Script:Ver              = '1.3.0'
-$Script:GHOwner          = 'Nothinx-44'
-$Script:GHRepo           = 'NetSwitch-Pro'
-$Script:DataDir          = Join-Path $env:APPDATA 'NetSwitchPro'
-$Script:DataFile         = Join-Path $Script:DataDir 'clients.json'
-$Script:HistoryFile      = Join-Path $Script:DataDir 'history.json'
-$Script:GroupsFile       = Join-Path $Script:DataDir 'groups.json'
-$Script:LastConfigFile   = Join-Path $Script:DataDir 'last_config.json'
-$Script:LogFile          = Join-Path $Script:DataDir 'debug.log'
-$Script:CurrentID        = $null
-$Script:EditMode         = 'new'
-$Script:Refreshing       = $false
-$Script:ReallyClosing    = $false
-$Script:TrayIcon         = $null
-$Script:MainWindow       = $null
-$Script:UpdateUrl        = $null
-$Script:UpdateZipUrl     = $null
-$Script:UpdateVer        = $null
-$Script:UpdateTimer      = $null
-$Script:UpdatePS         = $null
-$Script:UpdateRS         = $null
-$Script:UpdateHandle     = $null
-$Script:DlTimer          = $null
-$Script:DlPS             = $null
-$Script:DlRS             = $null
-$Script:DlHandle         = $null
-$Script:Groups           = [System.Collections.Generic.List[string]]::new()
-$Script:CollapsedGroups  = [System.Collections.Generic.HashSet[string]]::new()
-$Script:SelectedClientID = $null
-$Script:LastConfig       = $null
+$Script:Ver               = '1.3.1'
+$Script:GHOwner           = 'Nothinx-44'
+$Script:GHRepo            = 'NetSwitch-Pro'
+$Script:DataDir           = Join-Path $env:APPDATA 'NetSwitchPro'
+$Script:DataFile          = Join-Path $Script:DataDir 'clients.json'
+$Script:HistoryFile       = Join-Path $Script:DataDir 'history.json'
+$Script:GroupsFile        = Join-Path $Script:DataDir 'groups.json'
+$Script:LastConfigFile    = Join-Path $Script:DataDir 'last_config.json'
+$Script:LogFile           = Join-Path $Script:DataDir 'debug.log'
+$Script:SearchPlaceholder = '   Rechercher...'
+$Script:SearchIsPlaceholder = $true
+$Script:CurrentID         = $null
+$Script:EditMode          = 'new'
+$Script:Refreshing        = $false
+$Script:ReallyClosing     = $false
+$Script:TrayIcon          = $null
+$Script:MainWindow        = $null
+$Script:UpdateUrl         = $null
+$Script:UpdateZipUrl      = $null
+$Script:UpdateShaUrl      = $null
+$Script:UpdateVer         = $null
+$Script:UpdateTimer       = $null
+$Script:UpdatePS          = $null
+$Script:UpdateRS          = $null
+$Script:UpdateHandle      = $null
+$Script:DlTimer           = $null
+$Script:DlPS              = $null
+$Script:DlRS              = $null
+$Script:DlHandle          = $null
+$Script:Groups            = [System.Collections.Generic.List[string]]::new()
+$Script:CollapsedGroups   = [System.Collections.Generic.HashSet[string]]::new()
+$Script:SelectedClientID  = $null
+$Script:LastConfig        = $null
 
 # Migration depuis l'ancien dossier
 $Script:OldDataDir = Join-Path $env:APPDATA 'IPSwitch'
@@ -89,13 +123,20 @@ if (-not (Test-Path $Script:DataDir)) {
 # ==============================================================
 #  MODULES
 # ==============================================================
-. "$PSScriptRoot\lib\Logger.ps1"
-. "$PSScriptRoot\lib\Helpers.ps1"
-. "$PSScriptRoot\lib\Persistence.ps1"
-. "$PSScriptRoot\lib\Network.ps1"
-. "$PSScriptRoot\lib\Tray.ps1"
-. "$PSScriptRoot\lib\Updater.ps1"
-. "$PSScriptRoot\lib\UI.ps1"
+# En version compilee, build/Build.ps1 fusionne les modules dans le script
+# avant PS2EXE : ce bloc n'existe alors plus et $PSScriptRoot n'est pas sollicite.
+$Script:LibDir = Join-Path $PSScriptRoot 'lib'
+foreach ($m in 'Logger','Helpers','Persistence','Network','Tray','Updater','UI') {
+    $modPath = Join-Path $Script:LibDir "$m.ps1"
+    if (-not (Test-Path $modPath)) {
+        [System.Windows.Forms.MessageBox]::Show(
+            "Module manquant : lib\$m.ps1`n`nDossier attendu : $Script:LibDir`n`n" +
+            "Recuperez l'arborescence complete du depot (dossier lib\ inclus).",
+            'NetSwitch Pro - installation incomplete', 'OK', 'Error') | Out-Null
+        exit 1
+    }
+    . $modPath
+}
 
 # ==============================================================
 #  XAML
@@ -413,7 +454,7 @@ if (-not (Test-Path $Script:DataDir)) {
                                     Padding="10,5"
                                     Foreground="#00CFFF"
                                     BorderBrush="#0A3A5A"
-                                    ToolTip="Appliquer DHCP sur la carte selectionnee (IPv6 desactive)"/>
+                                    ToolTip="Appliquer DHCP sur la carte selectionnee"/>
                         </Grid>
                     </Border>
 
@@ -605,7 +646,7 @@ if (-not (Test-Path $Script:DataDir)) {
                             </Grid>
                         </StackPanel>
 
-                        <!-- Notes -->
+                        <!-- Notes + option IPv6 -->
                         <StackPanel Grid.Row="6">
                             <TextBlock Text="Notes" FontSize="12"
                                        Foreground="#3A7A3A" Margin="0,0,0,5"/>
@@ -613,6 +654,10 @@ if (-not (Test-Path $Script:DataDir)) {
                                      Height="76" TextWrapping="Wrap"
                                      AcceptsReturn="True"
                                      VerticalScrollBarVisibility="Auto"/>
+                            <CheckBox x:Name="ChkDisableIPv6" Margin="0,10,0,0"
+                                      Foreground="#3A7A3A" FontSize="12" FontFamily="Consolas"
+                                      Content=" Desactiver IPv6 sur la carte lors de l'application"
+                                      ToolTip="Decoche : IPv6 est laisse tel quel. Le rollback restaure l'etat d'origine."/>
                         </StackPanel>
 
                         <!-- Boutons d'action -->
@@ -694,6 +739,7 @@ $Script:TxtGateway       = $window.FindName('TxtGateway')
 $Script:TxtDNS1          = $window.FindName('TxtDNS1')
 $Script:TxtDNS2          = $window.FindName('TxtDNS2')
 $Script:TxtNotes         = $window.FindName('TxtNotes')
+$Script:ChkDisableIPv6   = $window.FindName('ChkDisableIPv6')
 $Script:BtnNewClient     = $window.FindName('BtnNewClient')
 $Script:BtnSave          = $window.FindName('BtnSave')
 $Script:BtnApply         = $window.FindName('BtnApply')
@@ -744,8 +790,7 @@ Refresh-List
 Show-EmptyState
 Update-LastApplied
 
-$Script:SearchBox.Text       = '   Rechercher...'
-$Script:SearchBox.Foreground = New-Brush '#2A5A2A'
+Set-SearchPlaceholder
 
 Initialize-TrayIcon
 Start-UpdateCheck
@@ -756,19 +801,13 @@ Write-Log "NetSwitch Pro v$($Script:Ver) demarre"
 # ==============================================================
 
 $Script:SearchBox.Add_GotFocus({
-    if ($Script:SearchBox.Text -eq '   Rechercher...') {
-        $Script:SearchBox.Text       = ''
-        $Script:SearchBox.Foreground = New-Brush '#C8FFC8'
-    }
+    if ($Script:SearchIsPlaceholder) { Clear-SearchPlaceholder }
 })
 $Script:SearchBox.Add_LostFocus({
-    if ([string]::IsNullOrEmpty($Script:SearchBox.Text)) {
-        $Script:SearchBox.Text       = '   Rechercher...'
-        $Script:SearchBox.Foreground = New-Brush '#2A5A2A'
-    }
+    if ([string]::IsNullOrEmpty($Script:SearchBox.Text)) { Set-SearchPlaceholder }
 })
 $Script:SearchBox.Add_TextChanged({
-    if ($Script:Refreshing) { return }
+    if ($Script:Refreshing -or $Script:SearchIsPlaceholder) { return }
     Update-ClientFilter $Script:SearchBox.Text
 })
 
@@ -815,7 +854,7 @@ $Script:BtnApply.Add_Click({
             $Script:Clients.Add($c)
             Export-Clients $Script:Clients
             $Script:SelectedClientID = $c.ID
-            Refresh-List ($Script:SearchBox.Text -replace '   Rechercher...', '')
+            Refresh-List (Get-SearchFilter)
             Load-IntoForm $c
         }
         Set-Status "Application sur $($c.NIC)..." '#0078D4'
@@ -872,6 +911,8 @@ $Script:BtnDuplicate.Add_Click({
     $Script:TxtDNS1.Text    = $src.DNS1
     $Script:TxtDNS2.Text    = $src.DNS2
     $Script:TxtNotes.Text   = $src.Notes
+    $Script:ChkDisableIPv6.IsChecked =
+        if ($src.PSObject.Properties.Name -contains 'DisableIPv6') { [bool]$src.DisableIPv6 } else { $true }
     $Script:CmbNIC.SelectedItem      = $src.NIC
     $Script:BtnDelete.Visibility     = 'Collapsed'
     $Script:BtnDuplicate.Visibility  = 'Collapsed'
@@ -910,30 +951,19 @@ $Script:BtnApplyDHCP.Add_Click({
     $nic = $Script:CmbDHCPNic.SelectedItem
     if (-not $nic) { Set-Status "Selectionnez une carte reseau." '#CA5010'; return }
     $res = [System.Windows.MessageBox]::Show(
-        "Appliquer DHCP sur '$nic' ?`nLa configuration IP statique actuelle sera remplacee.`nIPv6 sera desactive.",
+        "Appliquer DHCP sur '$nic' ?`nLa configuration IP statique actuelle sera remplacee.",
         'Confirmer DHCP', [System.Windows.MessageBoxButton]::YesNo,
         [System.Windows.MessageBoxImage]::Question)
     if ($res -ne 'Yes') { return }
-    Save-ConfigBackup $nic
-    try {
-        Set-NetIPInterface -InterfaceAlias $nic -Dhcp Enabled -ErrorAction Stop
-        Set-DnsClientServerAddress -InterfaceAlias $nic -ResetServerAddresses -ErrorAction Stop
-        Disable-NICIPv6 $nic
+    $Script:MainWindow.Cursor = [System.Windows.Input.Cursors]::Wait
+    $ok = Set-DhcpOnNic -NicName $nic
+    $Script:MainWindow.Cursor = $null
+    if ($ok) {
         $Script:RollbackLabel.Visibility = 'Visible'
-        Set-Status "DHCP applique sur $nic (IPv6 desactive)." '#107C10'
+        Set-Status "DHCP applique sur $nic." '#107C10'
         Update-NicInfoBar $nic
-    } catch {
-        try {
-            netsh interface ip set address name="$nic" source=dhcp | Out-Null
-            netsh interface ip set dns name="$nic" source=dhcp | Out-Null
-            Disable-NICIPv6 $nic
-            $Script:RollbackLabel.Visibility = 'Visible'
-            Set-Status "DHCP applique sur $nic (IPv6 desactive)." '#107C10'
-            Update-NicInfoBar $nic
-        } catch {
-            Write-Log "BtnApplyDHCP: $($_.Exception.Message)" 'ERROR'
-            Set-Status "Echec DHCP sur $nic : $($_.Exception.Message)" '#C50F1F'
-        }
+    } else {
+        Set-Status "Echec DHCP sur $nic. Consultez debug.log." '#C50F1F'
     }
 })
 
