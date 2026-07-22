@@ -1,0 +1,18 @@
+# Artefacts de compilation : l'exe se publie en asset de release, pas dans git
+dist/
+*.exe
+*.zip
+*.rar
+*.sha256
+
+# Fichiers temporaires
+*.tmp
+*.log
+_merged*.ps1
+
+# Outils / environnement
+.vs/
+.vscode/
+.claude/
+Thumbs.db
+desktop.ini
