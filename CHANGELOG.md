@@ -2,6 +2,21 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · Versionnage : [SemVer](https://semver.org/lang/fr/)
 
+## [1.3.2] - 2026-07-22
+
+### Corrigé
+
+- **La vérification d'empreinte rejetait toute mise à jour.** GitHub sert l'asset
+  `.zip.sha256` en `application/octet-stream` : `Invoke-WebRequest` renvoie alors un
+  `byte[]`, dont la conversion en chaîne produit la liste des valeurs décimales des
+  octets. Comme ce sont des chiffres, le filtre hexadécimal ne les éliminait pas et
+  l'empreinte comparée n'avait aucun sens. L'empreinte est désormais téléchargée dans
+  un fichier puis extraite par expression régulière, ce qui accepte aussi bien une
+  empreinte seule que le format `<hash>  <fichier>`.
+
+  Défaut introduit en 1.3.1 : l'installation échouait de façon sûre (archive refusée),
+  jamais en installant un contenu non vérifié.
+
 ## [1.3.1] - 2026-07-22
 
 ### Corrigé
@@ -65,6 +80,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · Versionnage
 
 - Groupes de profils, duplication, import/export JSON, icône de notification.
 
+[1.3.2]: https://github.com/Nothinx-44/NetSwitch-Pro/releases/tag/1.3.2
 [1.3.1]: https://github.com/Nothinx-44/NetSwitch-Pro/releases/tag/1.3.1
 [1.3.0]: https://github.com/Nothinx-44/NetSwitch-Pro/releases/tag/1.3
 [1.2.2]: https://github.com/Nothinx-44/NetSwitch-Pro/releases/tag/1.2.2

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    NetSwitch Pro v1.3.1 - Gestionnaire de profils reseau IP
+    NetSwitch Pro v1.3.2 - Gestionnaire de profils reseau IP
 .AUTHOR
     Nothinx-44  |  https://github.com/Nothinx-44/NetSwitch-Pro
 .NOTES
@@ -77,7 +77,7 @@ trap {
 # ==============================================================
 #  CONSTANTES
 # ==============================================================
-$Script:Ver               = '1.3.1'
+$Script:Ver               = '1.3.2'
 $Script:GHOwner           = 'Nothinx-44'
 $Script:GHRepo            = 'NetSwitch-Pro'
 $Script:DataDir           = Join-Path $env:APPDATA 'NetSwitchPro'

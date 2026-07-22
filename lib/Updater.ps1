@@ -98,8 +98,16 @@ function Install-Update {
     [void]$Script:DlPS.AddScript({
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing
-        $expected = (Invoke-WebRequest -Uri $shaUrl -UseBasicParsing).Content
-        $expected = ([string]$expected -replace '[^0-9A-Fa-f]', '')
+        # L'empreinte passe par un fichier : GitHub sert l'asset en
+        # application/octet-stream, et .Content vaut alors un byte[] qu'un cast
+        # en chaine transforme en valeurs decimales, jamais en hexadecimal.
+        $shaFile = "$dest.sha256"
+        Invoke-WebRequest -Uri $shaUrl -OutFile $shaFile -UseBasicParsing
+        $raw = Get-Content $shaFile -Raw
+        Remove-Item $shaFile -Force -ErrorAction SilentlyContinue
+        # Accepte l'empreinte seule comme le format "<hash>  <fichier>".
+        $m        = [regex]::Match([string]$raw, '[0-9A-Fa-f]{64}')
+        $expected = if ($m.Success) { $m.Value } else { '' }
         $actual   = (Get-FileHash -Path $dest -Algorithm SHA256).Hash
         return @{ Expected = $expected.ToUpper(); Actual = $actual.ToUpper() }
     })
